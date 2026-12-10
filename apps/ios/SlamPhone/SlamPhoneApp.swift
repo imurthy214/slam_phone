@@ -1,5 +1,5 @@
-// SLAM Phone iOS host. NOT YET BUILT OR RUN: written without a Mac, so it
-// has never been compiled. See apps/ios/README.md for how to build it.
+// SLAM Phone iOS host. Compiled by CI (.github/workflows/ios.yml); not yet
+// run on a phone. See apps/ios/README.md.
 //
 // The app hosts the same web app (apps/web) in a WKWebView and feeds it the
 // sensors Safari cannot reach: CoreMotion at 100 Hz or more, and ARKit's
