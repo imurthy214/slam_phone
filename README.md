@@ -63,9 +63,10 @@ only the native app gets close.
   RGB-D SLAM runs with iPhone optics (about 62° × 49°, depth to 5 m).
   slam_web itself is unchanged: `node sim/run-sim.mjs` clones slam_web at a
   pinned commit into a temporary folder, applies the patch, builds and serves
-  it. The patch was tested live on a GPU (native SLAM tracked 239 features
-  and built 125 map points in three steps); the script itself has not been
-  run end to end yet.
+  it (`--no-serve` to only build). Verified on Windows: the script built
+  slam_web with the patch, and its live GPU test of native RGB-D SLAM with
+  the iPhone camera passed (239 features tracked, 125 map points in three
+  steps).
 
 ## Develop
 
