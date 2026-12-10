@@ -5,6 +5,52 @@ shared core code, plus apps for different phones.
 
 **Try it:** <https://imurthy214.github.io/slam_phone/> (open on a phone, over HTTPS).
 
+## Get it on your iPhone
+
+| | Website (easiest) | iOS app |
+|---|---|---|
+| Install | Nothing: open a link | Sign and install from a computer |
+| Motion sensors | About 60 Hz | 100 Hz requested |
+| Compass | Yes | Yes |
+| Barometer | No | Yes |
+| LiDAR depth | No | Yes, on iPhones with LiDAR (12 Pro and later Pro models) |
+| Status | Live | Compiles, **not yet run on a phone** |
+
+### Option 1: the website
+
+1. Open <https://imurthy214.github.io/slam_phone/> in **Safari**.
+2. Tap **Start sensors** and allow motion access. For the camera view, open
+   **Camera HUD** and allow camera access.
+3. Optional: tap **Share → Add to Home Screen** for an icon on your phone.
+
+No permission prompt? Close the tab, open the link again, and tap **Allow**.
+
+### Option 2: the iOS app, from a Windows PC
+
+It is not on the App Store. GitHub builds an **unsigned** app file, which you
+sign with your own Apple ID. You need an iPhone with iOS 16 or later, a USB
+cable and a GitHub account.
+
+1. Sign in to GitHub and open the
+   [iOS app builds](https://github.com/imurthy214/slam_phone/actions/workflows/ios.yml).
+   Open the newest run with a green tick, and under **Artifacts** download
+   `SlamPhone-unsigned-ipa`. Unzip it to get `SlamPhone-unsigned.ipa`.
+   GitHub deletes old builds after a while (90 days by default).
+2. Install iTunes from Apple and a sideloading tool such as
+   [Sideloadly](https://sideloadly.io). Sideloadly is a third-party tool that
+   asks for your Apple ID, so decide whether you are comfortable with that.
+3. Connect the iPhone by USB, tap **Trust** on it, then drag the `.ipa` into
+   Sideloadly, enter your Apple ID and start the install.
+4. On the iPhone, trust the app: **Settings → General → VPN & Device
+   Management →** your Apple ID **→ Trust**.
+5. If iOS asks for it, turn on **Settings → Privacy & Security → Developer
+   Mode**; the phone restarts.
+6. Open **SLAM Phone** and tap **Start sensors**.
+
+With a free Apple ID the app stops opening after 7 days; repeat step 3 to
+renew it. On a Mac, build it with Xcode instead: see
+[apps/ios/README.md](apps/ios/README.md).
+
 ## What is here
 
 | Path | What it is |
@@ -60,7 +106,7 @@ python tests/fmu/test_fmu.py
 
 The test validates the package with FMPy, runs FMPy's own `simulate_fmu`,
 and steps the FMU through a 6-second waved-phone scenario with compass and
-barometer: it matches the WebAssembly build in the apps to within 1e-17. The
+barometer: it matches the WebAssembly build in the apps to within 1e-14. The
 **FMU** workflow builds all three binaries and runs the test on Linux and
 macOS; download the FMU from its latest run.
 
