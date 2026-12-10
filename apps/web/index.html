@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1220">
+  <title>SLAM Phone</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header>
+    <h1>SLAM Phone</h1>
+    <p>Phone IMU through a compiled Modelica EKF, plus camera capture for visual-inertial SLAM.</p>
+  </header>
+  <main>
+    <section class="card" aria-labelledby="imu-title">
+      <h2 id="imu-title">Motion sensors</h2>
+      <div class="row">
+        <button id="imu-toggle" type="button">Start sensors</button>
+        <label>Prediction rate
+          <select id="prediction-rate" aria-label="EKF prediction rate">
+            <option value="0.005">200 Hz</option>
+            <option value="0.002">500 Hz</option>
+            <option value="0.001">1000 Hz</option>
+          </select>
+        </label>
+      </div>
+      <p id="imu-status" role="status">Tap Start sensors, then allow motion access.</p>
+      <canvas id="horizon" width="320" height="320" aria-label="Artificial horizon"></canvas>
+      <dl id="imu-readout" class="readout"></dl>
+    </section>
+    <section class="card" aria-labelledby="camera-title">
+      <h2 id="camera-title">Camera</h2>
+      <div class="row"><button id="camera-toggle" type="button">Start camera</button></div>
+      <p id="camera-status" role="status">Rear camera at 640×480, time-aligned with the IMU.</p>
+      <video id="camera" playsinline muted hidden></video>
+      <dl id="camera-readout" class="readout"></dl>
+    </section>
+  </main>
+  <footer><a href="https://github.com/imurthy214/slam_phone">Source</a> · Apache-2.0</footer>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>

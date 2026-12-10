@@ -1,0 +1,23 @@
+{
+  "name": "slam-phone",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Phone sensor estimation for SLAM Lab: a compiled Modelica EKF, phone IMU and camera sources, and apps for phones",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "codegen": "node scripts/codegen.mjs",
+    "build:wasm": "node scripts/build-wasm.mjs"
+  },
+  "devDependencies": {
+    "@cognipilot/rumoca": "0.10.3",
+    "@types/node": "^24.0.0",
+    "typescript": "5.9.3",
+    "vite": "7.3.6",
+    "vitest": "4.1.11"
+  }
+}

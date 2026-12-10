@@ -1,0 +1,12 @@
+SLAM Phone
+Copyright 2026 the SLAM Phone authors
+
+Licensed under the Apache License, Version 2.0.
+
+models/PhoneMotionEKF.mo and the motion helpers in core/src/motion.ts come
+from SLAM Web (https://github.com/CogniPilot/slam_web), Apache-2.0.
+
+scripts/templates/c-ode/ holds Rumoca's c-ode target templates, and
+core/generated/PhoneMotionEKF_ode.{c,h} were rendered from them by Rumoca
+0.10.3 (https://github.com/CogniPilot/rumoca, revision bc93cff7f7a4),
+Apache-2.0.
