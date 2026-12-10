@@ -1,0 +1,360 @@
+From 88aaf6256138ae577490e6953478db4fdad710f0 Mon Sep 17 00:00:00 2001
+From: Ishan Murthy <142113766+imurthy214@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 22:46:54 -0500
+Subject: [PATCH] Add an iPhone wide camera + LiDAR RGB-D camera mode
+
+The iPhone mode renders at 640x480 with nominal ARKit optics (about 62 x 49
+degrees, one registered lens, depth to 5 m) and runs the exported 640x480
+native SLAM program, which takes intrinsics and depth noise at runtime.
+
+Signed-off-by: Ishan Murthy <142113766+imurthy214@users.noreply.github.com>
+---
+ src/camera-profile.ts                     | 29 +++++++++++-
+ src/camera-resolutions.d.mts              | 11 +++--
+ src/camera-resolutions.mjs                | 12 +++++
+ src/configuration-panel.ts                |  8 ++--
+ src/main.ts                               |  5 ++-
+ src/project.ts                            |  4 +-
+ src/sensor-clock.ts                       |  6 +--
+ src/world.ts                              |  7 +--
+ tests/browser/configuration-panel.spec.ts |  6 ++-
+ tests/browser/native-slam-gpu.spec.ts     | 11 +++--
+ tests/iphone-camera-profile.test.ts       | 55 +++++++++++++++++++++++
+ 11 files changed, 130 insertions(+), 24 deletions(-)
+ create mode 100644 tests/iphone-camera-profile.test.ts
+
+diff --git a/src/camera-profile.ts b/src/camera-profile.ts
+index 9f7b4e3..83138fb 100644
+--- a/src/camera-profile.ts
++++ b/src/camera-profile.ts
+@@ -1,6 +1,6 @@
+ import type {Calibration} from './types';
+-import {D435_PAIRED_RESOLUTIONS,type CameraResolution} from './camera-resolutions.mjs';
+-export {D435_PAIRED_RESOLUTIONS};
++import {D435_PAIRED_RESOLUTIONS,IPHONE_LIDAR_MODE,CAMERA_MODES,type CameraResolution} from './camera-resolutions.mjs';
++export {D435_PAIRED_RESOLUTIONS,IPHONE_LIDAR_MODE,CAMERA_MODES};
+ export type {CameraResolution};
+ 
+ /** Native D435 mode supported by both sensors, without image upscaling.
+@@ -34,6 +34,31 @@ export function d435Calibration(resolution:CameraResolution):Calibration {
+     cx:(width-1)/2,cy:(height-1)/2,depthNoiseReferenceFx:D435.fx*width/D435.width};
+ }
+ 
++/** iPhone Pro wide camera plus LiDAR at 640×480 (4:3). Nominal intrinsics
++ * from published ARKit recordings of iPhone 12-15 Pro (fx about 1590 px at
++ * 1920×1440, so about 62° × 49°); they vary a few percent by model. ARKit
++ * registers depth to the colour camera, so both use one lens. LiDAR returns
++ * reach about 5 m with roughly 1 cm + 0.5% of range noise; the simulator
++ * models depth noise as stereo disparity noise, so the disparity noise is
++ * fitted to equal that LiDAR noise at 2 m over a 5 cm virtual baseline. */
++const IPHONE_FX=1590*IPHONE_LIDAR_MODE.width/1920;
++export const IPHONE_LIDAR:Calibration=Object.freeze({
++  ...D435,width:IPHONE_LIDAR_MODE.width,height:IPHONE_LIDAR_MODE.height,
++  fx:IPHONE_FX,fy:IPHONE_FX,rgbFx:IPHONE_FX,rgbFy:IPHONE_FX,
++  cx:(IPHONE_LIDAR_MODE.width-1)/2,cy:(IPHONE_LIDAR_MODE.height-1)/2,
++  near:.1,far:5,baseline:.05,
++  depthNoiseDisparityPx:(.01+.005*2)*IPHONE_FX*.05/(2*2),depthNoiseReferenceFx:IPHONE_FX,
++});
++
++/** Calibration of any simulated camera mode. */
++export function cameraCalibration(resolution:CameraResolution):Calibration {
++  if(resolution===IPHONE_LIDAR_MODE.id)return {...IPHONE_LIDAR};
++  return d435Calibration(resolution);
++}
++export function isCameraResolution(value:unknown):value is CameraResolution {
++  return CAMERA_MODES.some(mode=>mode.id===value);
++}
++
+ /** CPU-backed WebGL sampling preserves physical optics and native disparity noise. */
+ export const SOFTWARE_CAMERA:Calibration=Object.freeze({
+   ...D435,width:160,height:90,
+diff --git a/src/camera-resolutions.d.mts b/src/camera-resolutions.d.mts
+index 0c4fef3..89e8940 100644
+--- a/src/camera-resolutions.d.mts
++++ b/src/camera-resolutions.d.mts
+@@ -1,4 +1,9 @@
+-export type CameraResolution='424x240'|'640x360'|'640x480'|'848x480'|'1280x720';
+-export interface CameraMode {readonly id:CameraResolution;readonly width:number;readonly height:number;readonly maxHz:30|60}
+-export const D435_PAIRED_RESOLUTIONS:readonly CameraMode[];
++export type D435Resolution='424x240'|'640x360'|'640x480'|'848x480'|'1280x720';
++export type CameraResolution=D435Resolution|'iphone-640x480';
++export interface CameraMode {readonly id:CameraResolution;readonly width:number;readonly height:number;readonly maxHz:30|60;readonly camera?:'d435'|'iphone'}
++export const D435_PAIRED_RESOLUTIONS:readonly (CameraMode&{readonly id:D435Resolution})[];
+ export const D435_RESOLUTION_SOURCE:string;
++export const IPHONE_LIDAR_MODE:CameraMode&{readonly id:'iphone-640x480';readonly camera:'iphone'};
++export const CAMERA_MODES:readonly (CameraMode&{readonly camera:'d435'|'iphone'})[];
++export function cameraMode(id:string):(CameraMode&{readonly camera:'d435'|'iphone'})|undefined;
++export function nativeProfileId(id:string):string;
+diff --git a/src/camera-resolutions.mjs b/src/camera-resolutions.mjs
+index a2c7725..f986b3b 100644
+--- a/src/camera-resolutions.mjs
++++ b/src/camera-resolutions.mjs
+@@ -9,3 +9,15 @@ export const D435_PAIRED_RESOLUTIONS=Object.freeze([
+   {id:'1280x720',width:1280,height:720,maxHz:30},
+ ].map(Object.freeze));
+ export const D435_RESOLUTION_SOURCE='https://realsenseai.com/wp-content/uploads/2025/08/Intel-RealSense-D400-Series-Datasheet-August-2025.pdf';
++
++// iPhone Pro main ("wide") camera with its registered LiDAR depth, as ARKit
++// delivers them (1920x1440 RGB and 256x192 depth, both at up to 60 Hz),
++// resampled to 640x480: the same 4:3 size as the D435 mode above, so it runs
++// the same exported native SLAM program with iPhone optics.
++export const IPHONE_LIDAR_MODE=Object.freeze({id:'iphone-640x480',width:640,height:480,maxHz:60,camera:'iphone'});
++/** Every simulated RGB-D camera mode: the D435 paired modes, then the iPhone. */
++export const CAMERA_MODES=Object.freeze([
++  ...D435_PAIRED_RESOLUTIONS.map(mode=>Object.freeze({...mode,camera:'d435'})),IPHONE_LIDAR_MODE]);
++export function cameraMode(id){return CAMERA_MODES.find(mode=>mode.id===id);}
++/** Native SLAM programs are exported per image size ("640x480"). */
++export function nativeProfileId(id){const mode=cameraMode(id);return mode?`${mode.width}x${mode.height}`:id;}
+diff --git a/src/configuration-panel.ts b/src/configuration-panel.ts
+index fac9504..1d29d85 100644
+--- a/src/configuration-panel.ts
++++ b/src/configuration-panel.ts
+@@ -1,6 +1,6 @@
+ import {SENSOR_RATE_OPTIONS,sensorRates,type SensorRates} from './sensor-clock';
+ import type {SceneDetail} from './types';
+-import {D435_PAIRED_RESOLUTIONS,type CameraResolution} from './camera-profile';
++import {CAMERA_MODES,type CameraResolution} from './camera-profile';
+ 
+ interface ConfigurationProject {sceneDetail?:SceneDetail;sensorRates?:SensorRates;cameraResolution?:CameraResolution}
+ interface ConfigurationOptions {
+@@ -28,7 +28,7 @@ export function mountConfigurationPanel(aside:HTMLElement,options:ConfigurationO
+   const defaults=configuration.querySelector<HTMLButtonElement>('#quality-sensor-defaults')!;
+   const resolution=document.createElement('select');resolution.setAttribute('aria-label','RGB + depth resolution');
+   const resolutionLabel=document.createElement('label');resolutionLabel.textContent='RGB + depth resolution';resolutionLabel.append(resolution);
+-  for(const mode of D435_PAIRED_RESOLUTIONS)resolution.add(new Option(`${mode.width} × ${mode.height}`,mode.id));
++  for(const mode of CAMERA_MODES)resolution.add(new Option(mode.camera==='iphone'?`iPhone LiDAR · ${mode.width} × ${mode.height}`:`D435 · ${mode.width} × ${mode.height}`,mode.id));
+   configuration.querySelector('.configuration-rates')!.append(resolutionLabel);
+   let pending=false,externalBusy=false;
+   function setBusy(busy:boolean) {
+@@ -39,11 +39,11 @@ export function mountConfigurationPanel(aside:HTMLElement,options:ConfigurationO
+   function sync(project:ConfigurationProject) {
+     const rates=sensorRates(project);
+     resolution.value=project.cameraResolution??'848x480';
+-    const mode=D435_PAIRED_RESOLUTIONS.find(mode=>mode.id===resolution.value)!;
++    const mode=CAMERA_MODES.find(mode=>mode.id===resolution.value)!;
+     const cameraNow=options.camera?.()??{...mode,software:false};
+     const maxHz=mode.maxHz;
+     for(const option of Array.from(controls.cameraHz.options))option.disabled=Number(option.value)>maxHz;
+-    configuration.querySelector('#sensor-rate-help')!.textContent=`${cameraNow.software?'Software preview':'D435 RGB and depth'}: ${cameraNow.width} × ${cameraNow.height}, with separate optics. Selected hardware mode supports up to ${maxHz} Hz. Lower simulated rates reduce processing. Viewer presentation remains independent at 30 FPS.`;
++    configuration.querySelector('#sensor-rate-help')!.textContent=`${cameraNow.software?'Software preview':mode.camera==='iphone'?'iPhone wide camera and LiDAR (nominal ARKit optics, about 62° × 49°, depth to 5 m)':'D435 RGB and depth'}: ${cameraNow.width} × ${cameraNow.height}, ${mode.camera==='iphone'?'registered to one lens':'with separate optics'}. Selected hardware mode supports up to ${maxHz} Hz. Lower simulated rates reduce processing. Viewer presentation remains independent at 30 FPS.`;
+     for(const key of Object.keys(controls) as (keyof SensorRates)[])controls[key].value=String(rates[key]);
+     configuration.querySelector('#sensor-rate-policy')!.textContent=project.sensorRates?'Custom rates · retained when graphics quality changes':`Following ${(project.sceneDetail??'high')} quality defaults`;
+     const summary=document.getElementById('sensor-rate-summary');
+diff --git a/src/main.ts b/src/main.ts
+index 082ab68..f2f25d4 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -39,6 +39,7 @@ import {LoopClosureHistory} from './loop-closure-history';
+ import {mountLoopClosurePanel} from './loop-closure-panel';
+ import {useNativeDefault,supportsWasmSimd} from './estimator-default';
+ import {fetchNativeManifest} from './slam-native-program';
++import {nativeProfileId} from './camera-resolutions.mjs';
+ import {nativeManifestUrl} from './native-assets';
+ import './loop-closure.css';
+ import './modelica-docs.css';
+@@ -164,7 +165,7 @@ const parameterPanel=mountModelParameters({
+     const target=modelParameterTargets(project).find(target=>target.id===id);if(!target)throw Error('Unknown parameter model');
+     const version=parameterTargetVersion(project,id);
+     if(target.native){
+-      const manifest=await fetchNativeManifest(new URL(import.meta.env.BASE_URL,location.href),project.cameraResolution??'848x480');
++      const manifest=await fetchNativeManifest(new URL(import.meta.env.BASE_URL,location.href),nativeProfileId(project.cameraResolution??'848x480'));
+       const fields=manifest.models.step.parameters;
+       if(!fields?.length)throw Error('This native SLAM delivery has no model parameter catalog. Load the latest app to inspect its parameters.');
+       return {fields,version};
+@@ -965,7 +966,7 @@ void (async()=>{
+       mobile:device.userAgentData?.mobile===true||/Android|iPhone|iPad|iPod/i.test(device.userAgent),
+       simd:supportsWasmSimd(),memoryGB:device.deviceMemory,logicalCores:device.hardwareConcurrency})){
+       try{
+-        await fetchNativeManifest(new URL(import.meta.env.BASE_URL,location.href),project.cameraResolution??'424x240');
++        await fetchNativeManifest(new URL(import.meta.env.BASE_URL,location.href),nativeProfileId(project.cameraResolution??'424x240'));
+         project.slamBackend='native';selectedNativeDefault=true;
+       }catch{/* Unpublished native programs keep the inertial startup path. */}
+     }
+diff --git a/src/project.ts b/src/project.ts
+index 06b2970..5d34cb0 100644
+--- a/src/project.ts
++++ b/src/project.ts
+@@ -16,7 +16,7 @@ import { defaultGraph, type Graph } from './graph';
+ import type {InertialSessionMetadata} from './modelica-inertial-session';
+ import {modelicaModelsSources} from './modelica-models-library';
+ import {validateSensorRates,type SensorRates} from './sensor-clock';
+-import {D435_PAIRED_RESOLUTIONS,type CameraResolution} from './camera-profile';
++import {CAMERA_MODES,type CameraResolution} from './camera-profile';
+ import {checkedRGBDSlamWorkspace,type RGBDSlamWorkspace} from './modelica-slam-workspace';
+ import {checkedLoopClosureSettings,type LoopClosureSettings} from './loop-closure-settings';
+ import {checkedModelParameters,type ModelParameters} from './model-parameters';
+@@ -142,7 +142,7 @@ export function parseProject(text: string): Project {
+   if(!['city','warehouse','courtyard','tokyo','asset-city','big-city','hallway','hallway-marked','office-loop'].includes(p.environment)||!Number.isInteger(p.seed)) throw new Error('Invalid project settings');
+   if(p.flightTour!==undefined&&!isFlightTour(p.flightTour))throw new Error('Invalid flight tour route');
+   if(p.sceneDetail!==undefined&&!['low','medium','high'].includes(p.sceneDetail))throw new Error('Invalid scene detail level');
+-  if(p.cameraResolution!==undefined&&!D435_PAIRED_RESOLUTIONS.some(mode=>mode.id===p.cameraResolution))throw new Error('Invalid D435 camera resolution');
++  if(p.cameraResolution!==undefined&&!CAMERA_MODES.some(mode=>mode.id===p.cameraResolution))throw new Error('Invalid camera resolution');
+   if(p.vehicleCount!==undefined&&p.vehicleCount!==1&&p.vehicleCount!==2)throw new Error('Vehicle count must be one or two');
+   if(p.slamBackend!==undefined&&!['inertial','native'].includes(p.slamBackend))throw new Error('Invalid estimator backend');
+   if(p.loopClosureSettings!==undefined)p.loopClosureSettings=checkedLoopClosureSettings(p.loopClosureSettings);
+diff --git a/src/sensor-clock.ts b/src/sensor-clock.ts
+index 3c45aa8..9a4ee7f 100644
+--- a/src/sensor-clock.ts
++++ b/src/sensor-clock.ts
+@@ -1,5 +1,5 @@
+ import type {SceneDetail} from './types';
+-import {D435_PAIRED_RESOLUTIONS,type CameraResolution} from './camera-resolutions.mjs';
++import {cameraMode,type CameraResolution} from './camera-resolutions.mjs';
+ 
+ export interface SensorRates {cameraHz:5|10|15|30|60;lidarHz:5|10|20;imuHz:10|15|20|30|60|90|180;gpsHz:1|5|10}
+ export const SENSOR_RATE_OPTIONS={cameraHz:[5,10,15,30,60],lidarHz:[5,10,20],imuHz:[10,15,20,30,60,90,180],gpsHz:[1,5,10]} as const;
+@@ -15,8 +15,8 @@ export function validateSensorRates(value:unknown):asserts value is SensorRates
+ }
+ export function sensorRates(project:{sceneDetail?:SceneDetail;sensorRates?:SensorRates;cameraResolution?:CameraResolution}):SensorRates {
+   const rates=project.sensorRates??QUALITY_SENSOR_RATES[project.sceneDetail??'high'];validateSensorRates(rates);
+-  const maxHz=D435_PAIRED_RESOLUTIONS.find(mode=>mode.id===(project.cameraResolution??'848x480'))?.maxHz;
+-  if(!maxHz)throw new Error('Unsupported D435 paired resolution');
++  const maxHz=cameraMode(project.cameraResolution??'848x480')?.maxHz;
++  if(!maxHz)throw new Error('Unsupported camera resolution');
+   return {...rates,cameraHz:Math.min(rates.cameraHz,maxHz) as SensorRates['cameraHz']};
+ }
+ export interface SensorEvent {time:number;camera:boolean;lidar:boolean;imu:boolean;gps:boolean}
+diff --git a/src/world.ts b/src/world.ts
+index 6e91e32..c73c324 100644
+--- a/src/world.ts
++++ b/src/world.ts
+@@ -5,7 +5,7 @@ import {DronePresentation} from './drone-presentation';
+ import {GpuDepthNoise,validateDepthNoise,type DepthNoiseSettings} from './gpu-depth-noise';
+ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+ import type { Calibration, Environment, Estimate, Pose, SceneDetail, Truth } from './types';
+-import {D435,SOFTWARE_CAMERA,d435Calibration,resolveSensorProfile,type CameraResolution,type SensorProfile,type SensorProfileSelection} from './camera-profile';
++import {D435,SOFTWARE_CAMERA,cameraCalibration,resolveSensorProfile,type CameraResolution,type SensorProfile,type SensorProfileSelection} from './camera-profile';
+ export {D435} from './camera-profile';
+ import {covarianceAxes} from './covariance';
+ import { seededRandom } from './packet';
+@@ -209,8 +209,9 @@ export class World {
+   }
+   async setCameraResolution(resolution:CameraResolution){
+     if(this.asyncCapture)throw new Error('Wait for the current camera capture before changing resolution');
+-    const next=this.sensorProfile==='software'?SOFTWARE_CAMERA:d435Calibration(resolution);
+-    if(next.width===this.calibration.width&&next.height===this.calibration.height)return;
++    const next=this.sensorProfile==='software'?SOFTWARE_CAMERA:cameraCalibration(resolution);
++    const k=this.calibration;
++    if(next.width===k.width&&next.height===k.height&&next.fx===k.fx&&next.rgbFx===k.rgbFx&&next.far===k.far)return;
+     Object.assign(this.calibration,next);
+     this.rgbTarget.setSize(next.width,next.height);this.depthTarget.setSize(next.width,next.height);
+     this.depthCloudGpu.dispose();this.depthCloudGpu=new GpuDepthCloud(this.depthTarget.texture,this.calibration);
+diff --git a/tests/browser/configuration-panel.spec.ts b/tests/browser/configuration-panel.spec.ts
+index 7a6aa2d..4aaa91b 100644
+--- a/tests/browser/configuration-panel.spec.ts
++++ b/tests/browser/configuration-panel.spec.ts
+@@ -58,7 +58,7 @@ test('paired resolution selection persists and limits the 720p camera rate',asyn
+   await page.getByRole('tab',{name:'Configuration',exact:true}).click();
+   const select=page.getByLabel('RGB + depth resolution',{exact:true});
+   expect(await select.locator('option').evaluateAll(options=>options.map(option=>(option as HTMLOptionElement).value)))
+-    .toEqual(['424x240','640x360','640x480','848x480','1280x720']);
++    .toEqual(['424x240','640x360','640x480','848x480','1280x720','iphone-640x480']);
+   await select.selectOption('1280x720');
+   await expect(page.getByLabel('RGB + depth rate',{exact:true})).toHaveValue('30');
+   await expect(page.getByLabel('RGB + depth rate',{exact:true}).locator('option[value="60"]')).toHaveJSProperty('disabled',true);
+@@ -67,4 +67,8 @@ test('paired resolution selection persists and limits the 720p camera rate',asyn
+   expect(await page.evaluate(()=>(window as any).panelTest.state.project.cameraResolution)).toBe('424x240');
+   await expect(page.getByLabel('RGB + depth rate',{exact:true}).locator('option[value="60"]')).toHaveJSProperty('disabled',false);
+   await expect(page.locator('#sensor-rate-summary')).toHaveText('RGB + depth · 424 × 240 · 60 Hz sim time');
++  // iPhone wide camera + LiDAR: the 640×480 SLAM size with iPhone optics.
++  await select.selectOption('iphone-640x480');
++  expect(await page.evaluate(()=>(window as any).panelTest.state.project.cameraResolution)).toBe('iphone-640x480');
++  await expect(page.locator('#sensor-rate-help')).toContainText('iPhone wide camera and LiDAR');
+ });
+diff --git a/tests/browser/native-slam-gpu.spec.ts b/tests/browser/native-slam-gpu.spec.ts
+index 02709b6..7cf6400 100644
+--- a/tests/browser/native-slam-gpu.spec.ts
++++ b/tests/browser/native-slam-gpu.spec.ts
+@@ -1,13 +1,16 @@
+ import {expect,test} from '@playwright/test';
+ import {servedNativeManifest} from './served-native-assets';
+-import {D435_PAIRED_RESOLUTIONS} from '../../src/camera-profile';
++import {CAMERA_MODES} from '../../src/camera-profile';
++import {nativeProfileId} from '../../src/camera-resolutions.mjs';
+ 
+ // Hardware rendering only. The run measures real in-browser evaluation cost.
+-for(const mode of D435_PAIRED_RESOLUTIONS)test(`native Modelica SLAM initializes and steps live ${mode.id} RGB-D`,async({page},testInfo)=>{
++// The iPhone mode runs the 640×480 program with iPhone optics.
++for(const mode of CAMERA_MODES)test(`native Modelica SLAM initializes and steps live ${mode.id} RGB-D`,async({page},testInfo)=>{
++  const profileId=nativeProfileId(mode.id);
+   test.setTimeout(900_000);
+   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
+   await page.goto('/');
+-  test.skip(!(await servedNativeManifest(page))?.profiles?.[mode.id],`Native SLAM ${mode.id} assets are not published`);
++  test.skip(!(await servedNativeManifest(page))?.profiles?.[profileId],`Native SLAM ${profileId} assets are not published`);
+   await expect.poll(()=>page.evaluate(()=>{const lab=(window as any).__slamLab;return lab?.initialized&&lab.ready&&lab.compiling===false;}),{timeout:90000}).toBe(true);
+   const profile=await page.evaluate(()=>{const w=(window as any).__slamLab.runtime.world;return {acceleration:w.graphics.acceleration,renderer:w.graphics.renderer,sensorProfile:w.sensorProfile};});
+   test.skip(profile.acceleration==='software','Software rendering serves the reduced camera');
+@@ -22,7 +25,7 @@ for(const mode of D435_PAIRED_RESOLUTIONS)test(`native Modelica SLAM initializes
+   expect(status,status??'').not.toMatch(/error|cannot|failed/i);
+   expect(await page.evaluate(()=>(window as any).__slamLab.ready)).toBe(true);
+   const program=await page.evaluate(()=>(window as any).__slamLab.runtime.slamProgram);
+-  expect(program.models.step.model).toBe(`D435_${mode.id}Step`);
++  expect(program.models.step.model).toBe(`D435_${profileId}Step`);
+   const rates=await page.evaluate(()=>(window as any).__slamLab.project.sensorRates);
+   const frames:{sequence:number;wallMs:number;diagnostics:Record<string,number|string>;points:number;features:number;position:number[]}[]=[];
+   for(let i=0;i<3;i++){
+diff --git a/tests/iphone-camera-profile.test.ts b/tests/iphone-camera-profile.test.ts
+new file mode 100644
+index 0000000..36b8251
+--- /dev/null
++++ b/tests/iphone-camera-profile.test.ts
+@@ -0,0 +1,55 @@
++import {afterEach,expect,it,vi} from 'vitest';
++import {D435,IPHONE_LIDAR,cameraCalibration,d435Calibration,isCameraResolution} from '../src/camera-profile';
++import {CAMERA_MODES,D435_PAIRED_RESOLUTIONS,IPHONE_LIDAR_MODE,cameraMode,nativeProfileId} from '../src/camera-resolutions.mjs';
++import {allocateRealSenseImages,cameraImageLayout} from '../src/gpu-realsense-packing';
++import {slamIntervalFrameFromSensor} from '../src/modelica-slam-frame';
++import {fetchNativeManifest} from '../src/slam-native-program';
++import {sensorRates} from '../src/sensor-clock';
++import {defaultProject,parseProject} from '../src/project';
++import type {SensorFrame} from '../src/types';
++
++afterEach(()=>vi.unstubAllGlobals());
++const degrees=(pixels:number,focal:number)=>2*Math.atan(pixels/(2*focal))*180/Math.PI;
++
++it('models the iPhone wide camera and LiDAR at the 640×480 SLAM size',()=>{
++  expect(CAMERA_MODES.map(mode=>mode.id)).toEqual([...D435_PAIRED_RESOLUTIONS.map(mode=>mode.id),'iphone-640x480']);
++  expect(cameraMode('iphone-640x480')).toBe(IPHONE_LIDAR_MODE);
++  expect(cameraMode('640x480')?.camera).toBe('d435');
++  const k=cameraCalibration('iphone-640x480');
++  expect([k.width,k.height,k.fx,k.fy,k.rgbFx,k.rgbFy,k.cx,k.cy]).toEqual([640,480,530,530,530,530,319.5,239.5]);
++  // About 62° × 49°: narrower than the D435's 87° depth optics.
++  expect(degrees(k.width,k.fx)).toBeCloseTo(62.2,1);expect(degrees(k.height,k.fy)).toBeCloseTo(48.7,1);
++  expect(degrees(D435.width,D435.fx)).toBeCloseTo(87,6);
++  expect([k.near,k.far]).toEqual([.1,5]);
++  // The stereo-equivalent disparity noise equals LiDAR's 1 cm + 0.5% at 2 m.
++  expect(4*k.depthNoiseDisparityPx!/(k.depthNoiseReferenceFx!*k.baseline)).toBeCloseTo(.02,12);
++  expect(k).not.toBe(IPHONE_LIDAR);
++  expect(cameraCalibration('640x480')).toEqual(d435Calibration('640x480'));
++  expect(isCameraResolution('iphone-640x480')).toBe(true);expect(isCameraResolution('iphone-848x480')).toBe(false);
++});
++
++it('runs the exported 640×480 native SLAM program with iPhone optics',async()=>{
++  expect(nativeProfileId('iphone-640x480')).toBe('640x480');
++  expect(nativeProfileId('848x480')).toBe('848x480');
++  const models=Object.fromEntries(['initialize','step'].map(key=>[key,{model:key,inputs:{rgb:{count:640*480*3},depth:{count:640*480}}}]));
++  const manifest={schemaVersion:1,sourceSha256:'full',models,profiles:{'640x480':{sourceSha256:'vga',models}}};
++  vi.stubGlobal('fetch',vi.fn(async()=>({ok:true,json:async()=>manifest})));
++  expect((await fetchNativeManifest(new URL('https://slam.example/'),nativeProfileId('iphone-640x480'))).sourceSha256).toBe('vga');
++
++  // The SLAM step receives the iPhone intrinsics, noise and range at runtime.
++  const k={...cameraCalibration('iphone-640x480'),depthEncoding:'axial-z16-le' as const};
++  const {images}=allocateRealSenseImages({width:640,height:480},{width:640,height:480},.001,128);
++  const frame:SensorFrame={sequence:3,time:.1,dt:.05,calibration:k,rgb:images.color.data,depth:images.depth.data,
++    imageLayout:cameraImageLayout(images),imu:{accel:[0,0,9.81],gyro:[0,0,0]},
++    imuIntervals:[{time:.1,dt:.05,imu:{accel:[0,0,9.81],gyro:[0,0,0]}}]};
++  const slam=slamIntervalFrameFromSensor(frame);
++  expect(slam.rgbCalibration).toEqual([530,530,319.5,239.5]);expect(slam.depthCalibration).toEqual([530,530,319.5,239.5]);
++  expect(slam.disparityNoise).toBeCloseTo(k.depthNoiseDisparityPx!,12);expect(slam.noiseReferenceFx).toBe(530);
++});
++
++it('saves the iPhone mode in projects and keeps its 60 Hz camera limit',()=>{
++  const project={...defaultProject(),cameraResolution:'iphone-640x480' as const};
++  expect(parseProject(JSON.stringify(project)).cameraResolution).toBe('iphone-640x480');
++  expect(()=>parseProject(JSON.stringify({...project,cameraResolution:'iphone-4k'}))).toThrow('Invalid camera resolution');
++  expect(sensorRates({cameraResolution:'iphone-640x480',sensorRates:{cameraHz:60,imuHz:180,gpsHz:1,lidarHz:10}}).cameraHz).toBe(60);
++});
+-- 
+2.56.0.windows.1
+

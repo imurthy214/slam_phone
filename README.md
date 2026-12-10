@@ -14,6 +14,7 @@ shared core code, plus apps for different phones.
 | `core/native/ekf_host.c` | Steps the exported model with fixed-step RK4 at up to 200 Hz, whatever rate the sensor delivers. |
 | `core/src/` | TypeScript core: the EKF wrapper, IMU sources, camera capture, iPhone camera and LiDAR intrinsics, IMU–camera time alignment, and the native-app bridge. |
 | `apps/web/` | The phone web app: live horizon, EKF readouts and camera capture. |
+| `sim/` | A patch and script that run slam_web's simulator and RGB-D SLAM with an iPhone camera, without changing slam_web. |
 | `apps/ios/` | iOS host app (Swift) for CoreMotion at 100 Hz or more and ARKit LiDAR depth. **Not built yet** (see its README). |
 
 ## How the EKF runs
@@ -56,8 +57,15 @@ only the native app gets close.
   about 5 m), per-frame intrinsics, and CoreMotion on the same clock.
 - **slam_web:** `toSlamWebCamera` turns an iPhone RGB-D frame into the inputs
   of slam_web's native Modelica RGB-D SLAM program (640×480 RGB8 and Z16,
-  intrinsics, noise and extrinsics). slam_web's simulator also has an
-  "iPhone LiDAR · 640 × 480" camera, to run that SLAM with iPhone optics.
+  intrinsics, noise and extrinsics).
+- **Simulator with an iPhone camera (`sim/`):** `iphone-camera.patch` adds an
+  "iPhone LiDAR · 640 × 480" camera to slam_web's drone simulator, so its
+  RGB-D SLAM runs with iPhone optics (about 62° × 49°, depth to 5 m).
+  slam_web itself is unchanged: `node sim/run-sim.mjs` clones slam_web at a
+  pinned commit into a temporary folder, applies the patch, builds and serves
+  it. The patch was tested live on a GPU (native SLAM tracked 239 features
+  and built 125 map points in three steps); the script itself has not been
+  run end to end yet.
 
 ## Develop
 
