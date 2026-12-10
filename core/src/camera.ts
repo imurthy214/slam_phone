@@ -11,7 +11,11 @@ type VideoWithFrameCallback=HTMLVideoElement&{
 /** Rear camera through getUserMedia. Browsers give no depth (iPhone LiDAR
  * needs the native app), so frames carry RGB only. Timestamps use the
  * camera's capture time where the browser reports it, on the same
- * performance.now() clock as motion events. */
+ * performance.now() clock as motion events.
+ *
+ * Copying a frame's pixels out of the video is slow enough to hold up motion
+ * events, so `rgb` is read only when a consumer asks for it. Read it inside
+ * the onFrame callback: later, the video has moved on. */
 export class BrowserCamera {
   private stream?:MediaStream;private handle=0;private running=false;
   private canvas=document.createElement('canvas');
@@ -30,11 +34,15 @@ export class BrowserCamera {
     this.canvas.width=width;this.canvas.height=height;
     this.intrinsics=browserCameraIntrinsics(width,height);
     this.running=true;
-    const grab=(time:number)=>{
+    const pixels=()=>{
       this.context.drawImage(this.video,0,0,width,height);
       const rgba=this.context.getImageData(0,0,width,height).data,rgb=new Uint8Array(width*height*3);
       for(let i=0,j=0;i<rgba.length;i+=4,j+=3){rgb[j]=rgba[i];rgb[j+1]=rgba[i+1];rgb[j+2]=rgba[i+2];}
-      onFrame({time:time/1000,rgb,width,height,intrinsics:this.intrinsics!});
+      return rgb;
+    };
+    const grab=(time:number)=>{
+      let rgb:Uint8Array|undefined;
+      onFrame({time:time/1000,get rgb(){return rgb??=pixels();},width,height,intrinsics:this.intrinsics!});
     };
     if(this.video.requestVideoFrameCallback){
       const loop=(now:number,metadata:FrameMetadata)=>{

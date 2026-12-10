@@ -245,8 +245,10 @@ function drawHud(measurements:[string,string][],heading:number,aided:boolean,hei
       const y=f*Math.tan(t);
       if(Math.abs(y)>Math.hypot(w,h))continue;
       if(a===0){
-        g.strokeStyle='#52e0b0';g.lineWidth=3*ratio;g.shadowColor='rgba(0,0,0,.6)';g.shadowBlur=4*ratio;
-        g.beginPath();g.moveTo(-w,y);g.lineTo(w,y);g.stroke();g.shadowBlur=0;
+        // A dark line underneath for contrast; canvas shadows are slow on phones.
+        g.beginPath();g.moveTo(-w,y);g.lineTo(w,y);
+        g.strokeStyle='rgba(0,0,0,.45)';g.lineWidth=7*ratio;g.stroke();
+        g.strokeStyle='#52e0b0';g.lineWidth=3*ratio;g.stroke();
         g.fillStyle='#52e0b0';g.textAlign='right';g.fillText('HORIZON',w/2-10*ratio,y-12*ratio);
       }else{
         const half=(a%30===0?70:40)*ratio;
@@ -256,6 +258,17 @@ function drawHud(measurements:[string,string][],heading:number,aided:boolean,hei
       }
     }
     g.restore();
+    // Near flat the camera cannot see the horizon: point to it instead.
+    const side=Math.sign(elevation)||1,down=f*Math.tan(Math.min(Math.abs(elevation),1.5))*side;
+    const x=w/2-down*Math.sin(rotation),y=h/2+down*Math.cos(rotation);
+    if(x<0||x>w||y<0||y>h){
+      const reach=Math.min(w,h)*.22;
+      g.save();g.translate(w/2,h/2);g.rotate(rotation+(side<0?Math.PI:0));g.translate(0,reach);
+      g.fillStyle='#52e0b0';g.beginPath();g.moveTo(0,16*ratio);g.lineTo(-13*ratio,-6*ratio);g.lineTo(13*ratio,-6*ratio);g.closePath();g.fill();
+      g.restore();
+      g.fillStyle='#52e0b0';g.font=`600 ${13*ratio}px system-ui, sans-serif`;g.textAlign='center';g.textBaseline='middle';
+      g.fillText(`Horizon ${Math.round(Math.abs(elevation)*DEG)}° away`,w/2,h/2+30*ratio);
+    }
   }
   // Centre reticle: where the camera points.
   g.strokeStyle='#fff';g.lineWidth=2*ratio;
@@ -310,12 +323,13 @@ function readout(list:HTMLElement,rows:[string,string][]){
   }));
 }
 
-let lastUi=performance.now(),lastHistory=0;
+let lastUi=performance.now(),lastHistory=0,lastText=0,lastRates=performance.now(),prediction=0,cost=0;
+let measurements:[string,string][]=[];
 // Flat/upright reference of the horizon, and the step left to ease out after it changes.
 let upright=false,shownElevation=0,horizonStep=0;
 function frame(now:number){
   requestAnimationFrame(frame);
-  if(now-lastUi<33)return;// 30 Hz display; the EKF itself runs at the sensor's rate
+  if(now-lastUi<12)return;// up to 60 Hz, so the picture follows the phone; the EKF runs at the sensor's rate
   const elapsed=(now-lastUi)/1000;lastUi=now;
   const running=!!ekf&&seeded,s=running?ekf!.state:undefined;
   const level=s?phoneHorizon(s.quaternion,upright):{upright:false,rotation:0,elevation:0};
@@ -325,8 +339,12 @@ function frame(now:number){
   const baroOn=!!baro&&fresh(baroTime)&&useBaro.checked;
   const heading=s?facingHeadingDegrees(s.quaternion):0;
   const height=s?s.position[2]:0,heightStd=s?s.heightStd:0;
-  const prediction=substeps/elapsed,cost=steps?stepTime*1000/steps:0;
-  substeps=0;stepTime=0;steps=0;
+  if(now-lastRates>=250){
+    prediction=substeps*1000/(now-lastRates);cost=steps?stepTime*1000/steps:0;
+    substeps=0;stepTime=0;steps=0;lastRates=now;
+  }
+  // Numbers change ten times a second: readable, and cheap enough not to hold up the drawing.
+  const text=now-lastText>=100;if(text)lastText=now;
   if(s&&now-lastHistory>250){
     lastHistory=now;history.push({t:now,ekf:height,baro:baro&&fresh(baroTime)?baro.height-baroZero:undefined});
   }
@@ -336,7 +354,7 @@ function frame(now:number){
   const sensorHz=source&&now-lastSampleTime<500?sensorRate.hz:0;
   if(view==='hud'){
     const cam=s?cameraHorizon(s.quaternion):undefined;
-    drawHud([
+    if(text||!measurements.length)measurements=[
       // Angles of the camera itself: up/down from level, and horizon tilt.
       ['PITCH',cam?`${(cam.elevation*DEG).toFixed(1)}°`:'—'],['ROLL',cam?`${(-cam.rotation*DEG).toFixed(1)}°`:'—'],
       ['HDG',`${heading.toFixed(0)}° ${compassOn?'mag':'gyro'}`],['TILT σ',s?`${(s.tiltStd*DEG).toFixed(2)}°`:'—'],
@@ -345,9 +363,10 @@ function frame(now:number){
       ['CAM',camera?`${cameraRate.hz.toFixed(0)} Hz`:'—'],['IMU/FR',camera&&source?String(lastIntervals):'—'],
       ...(baroOn&&baro?.pressureKPa?[['BARO',`${baro.pressureKPa.toFixed(2)} kPa`] as [string,string]]:[]),
       ...(centreDepth!==undefined?[['DEPTH',`${centreDepth.toFixed(2)} m`] as [string,string]]:[]),
-    ],heading,compassOn,height,heightStd,s?.quaternion);
+    ];
+    drawHud(measurements,heading,compassOn,height,heightStd,s?.quaternion);
   }
-  if(!s)return;
+  if(!s||!text)return;
   readout($('imu-readout'),[
     ['Roll · pitch',`${(-level.rotation*DEG).toFixed(1)}° · ${(level.elevation*DEG).toFixed(1)}° (${upright?'held upright':'lying flat'})`],
     ['Heading',`${heading.toFixed(1)}° ${compassOn?'(compass-corrected)':'(gyro only, drifts)'}`],
