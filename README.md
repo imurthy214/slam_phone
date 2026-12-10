@@ -15,7 +15,7 @@ shared core code, plus apps for different phones.
 | `core/src/` | TypeScript core: the EKF wrapper, IMU sources, camera capture, iPhone camera and LiDAR intrinsics, IMU–camera time alignment, and the native-app bridge. |
 | `apps/web/` | The phone web app: live horizon, EKF readouts and camera capture. |
 | `sim/` | A patch and script that run slam_web's simulator and RGB-D SLAM with an iPhone camera, without changing slam_web. |
-| `apps/ios/` | iOS host app (Swift) for CoreMotion at 100 Hz or more and ARKit LiDAR depth. **Not built yet** (see its README). |
+| `apps/ios/` | iOS host app (Swift) for CoreMotion at 100 Hz or more and ARKit LiDAR depth. Built by GitHub Actions into an unsigned `.ipa`; **not yet run on a phone** (see its README). |
 
 ## How the EKF runs
 

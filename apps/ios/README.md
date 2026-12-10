@@ -1,7 +1,8 @@
 # SLAM Phone for iOS
 
-> **Status: not built yet.** These sources were written without a Mac and
-> have never been compiled or run. Expect small fixes on the first build.
+> **Status: compiles, not yet run on a phone.** GitHub Actions builds it on
+> macOS (`.github/workflows/ios.yml`) with no errors or warnings and uploads
+> an unsigned `SlamPhone-unsigned.ipa`. Nobody has installed or run it yet.
 
 Safari gives web pages motion data at about 60 Hz and no LiDAR. This app
 hosts the same web app (`apps/web`) in a `WKWebView` and feeds it what only
@@ -16,7 +17,21 @@ native code can read:
 Both use the device's uptime clock, so IMU and camera samples line up. The
 messages are defined in `core/src/native-bridge.ts`.
 
-## Build (needs a Mac with Xcode 15 or later)
+## Install without a Mac
+
+1. Download `SlamPhone-unsigned-ipa` from the latest "iOS app" run under
+   the repository's Actions tab, and unzip it.
+2. Sign and install it with your Apple ID using a sideloading tool on
+   Windows (for example Sideloadly, which needs Apple's iTunes installed).
+   With a free Apple ID the app stops opening after 7 days; reinstall it.
+3. On the iPhone: Settings → General → VPN & Device Management → trust your
+   Apple ID, and turn on Developer Mode if asked.
+
+## Build on a Mac (needs Xcode 15 or later)
+
+The quickest route: `brew install xcodegen`, build the web app and copy
+`dist` to `apps/ios/web`, then `xcodegen generate` in `apps/ios` and open
+`SlamPhone.xcodeproj`. Or by hand:
 
 1. In Xcode: File → New → Project → iOS App, named `SlamPhone`, interface
    SwiftUI. Delete the generated `ContentView.swift` and app file.

@@ -1,4 +1,4 @@
-// NOT YET BUILT OR RUN. See apps/ios/README.md.
+// Compiled by CI; not yet run on a phone. See apps/ios/README.md.
 import ARKit
 import CoreImage
 import CoreMotion
