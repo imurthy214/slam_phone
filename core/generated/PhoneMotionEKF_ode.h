@@ -8,9 +8,9 @@ extern "C" {
 #endif
 
 enum {
-    RUMOCA_PHONEMOTIONEKF_Y_LEN = 228,
-    RUMOCA_PHONEMOTIONEKF_P_LEN = 21,
-    RUMOCA_PHONEMOTIONEKF_DERIVATIVE_LEN = 97
+    RUMOCA_PHONEMOTIONEKF_Y_LEN = 275,
+    RUMOCA_PHONEMOTIONEKF_P_LEN = 45,
+    RUMOCA_PHONEMOTIONEKF_DERIVATIVE_LEN = 116
 };
 /* Default value of every compiled parameter slot (P layout). NaN marks a slot
  * the host must supply (an input) or that init_params computes. */

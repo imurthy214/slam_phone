@@ -17,6 +17,7 @@ final class SensorBridge: NSObject, WKScriptMessageHandler, ARSessionDelegate {
         queue.maxConcurrentOperationCount = 1
         return queue
     }()
+    private let altimeter = CMAltimeter()
     private var latestForce: [Double]?
     private var pending: [[String: Any]] = []
     private var lastFlush = 0.0
@@ -35,6 +36,8 @@ final class SensorBridge: NSObject, WKScriptMessageHandler, ARSessionDelegate {
         switch type {
         case "start-imu": startImu(hz: body["hz"] as? Double ?? 100)
         case "stop-imu": motion.stopAccelerometerUpdates(); motion.stopGyroUpdates()
+        case "start-aiding": startAiding()
+        case "stop-aiding": motion.stopDeviceMotionUpdates(); altimeter.stopRelativeAltitudeUpdates()
         case "start-camera":
             cameraInterval = 1.0 / max(1, body["fps"] as? Double ?? 10)
             frameSize = CGSize(width: body["width"] as? Double ?? 640, height: body["height"] as? Double ?? 480)
@@ -74,6 +77,35 @@ final class SensorBridge: NSObject, WKScriptMessageHandler, ARSessionDelegate {
             }
         }
         status("CoreMotion running at \(Int(1 / interval)) Hz")
+    }
+
+    // MARK: Compass and barometer
+
+    /// Calibrated magnetic field (µT, device frame) from CMDeviceMotion, which
+    /// removes the phone's own hard-iron offset, at 20 Hz; and CMAltimeter's
+    /// barometric height relative to the start, about 1 Hz.
+    private func startAiding() {
+        if motion.isDeviceMotionAvailable,
+           CMMotionManager.availableAttitudeReferenceFrames().contains(.xArbitraryCorrectedZVertical) {
+            motion.deviceMotionUpdateInterval = 1.0 / 20
+            motion.startDeviceMotionUpdates(using: .xArbitraryCorrectedZVertical, to: motionQueue) { [weak self] data, _ in
+                guard let data else { return }
+                let m = data.magneticField
+                self?.send([["type": "mag", "t": data.timestamp, "field": [m.field.x, m.field.y, m.field.z],
+                             "accuracy": Int(m.accuracy.rawValue)]])
+            }
+        } else {
+            status("No magnetometer on this device")
+        }
+        if CMAltimeter.isRelativeAltitudeAvailable() {
+            altimeter.startRelativeAltitudeUpdates(to: motionQueue) { [weak self] data, _ in
+                guard let data else { return }
+                self?.send([["type": "baro", "t": data.timestamp, "height": data.relativeAltitude.doubleValue,
+                             "pressure": data.pressure.doubleValue]])
+            }
+        } else {
+            status("No barometer on this device")
+        }
     }
 
     // MARK: ARKit

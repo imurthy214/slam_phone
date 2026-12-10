@@ -16,7 +16,7 @@
 #endif
 
 static double y[Y_LEN], p[P_LEN], y0_[Y_LEN], k[4][X_LEN];
-static double out[24];
+static double out[32];
 static double max_step = 0.005;  // 200 Hz internal prediction rate
 static double time_s = 0.0;
 static int ready = 0;
@@ -25,14 +25,14 @@ static int ready = 0;
 // never hard-codes the compiled layout.
 static const char *const OUT_NAMES[] = {
     "position", "velocity", "quaternion", "gyroBias", "attitudeStd",
-    "stationarity", "gravityWeight", "filteredAccel"};
-static const char *const OUT_FALLBACK[] = {"p", "v", "qn", "bg", 0, 0, 0, "f"};
-static const int OUT_WIDTH[] = {3, 3, 4, 3, 3, 1, 1, 3};
-#define OUT_GROUPS 8
+    "stationarity", "gravityWeight", "filteredAccel", "heightStd", "headingInnovation", "headingStd", "tiltStd"};
+static const char *const OUT_FALLBACK[] = {"p", "v", "qn", "bg", 0, 0, 0, "f", 0, 0, 0, 0};
+static const int OUT_WIDTH[] = {3, 3, 4, 3, 3, 1, 1, 3, 1, 1, 1, 1};
+#define OUT_GROUPS 12
 static int out_slot[OUT_GROUPS];
 static int accel_slot, gyro_slot;
 
-EXPORT("ekf_output_count") int ekf_output_count(void) { return 21; }
+EXPORT("ekf_output_count") int ekf_output_count(void) { return 25; }
 EXPORT("ekf_outputs") double *ekf_outputs(void) { return out; }
 EXPORT("ekf_params") double *ekf_params(void) { return p; }
 EXPORT("ekf_param_count") int ekf_param_count(void) { return P_LEN; }

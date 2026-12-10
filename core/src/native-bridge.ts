@@ -28,8 +28,13 @@ export interface NativeRgbdFrame {
   /** ARKit's own camera pose, column-major 4×4, for comparison only. */
   arkitPose?:number[];
 }
-export type NativeMessage=NativeImuSample|NativeRgbdFrame|{type:'status';message:string};
-export type WebMessage={type:'start-imu';hz:number}|{type:'stop-imu'}|
+/** Calibrated magnetic field from CMDeviceMotion, µT, device frame;
+ * accuracy is CMMagneticFieldCalibrationAccuracy (-1 uncalibrated … 2 high). */
+export interface NativeMagSample {type:'mag';t:number;field:[number,number,number];accuracy:number}
+/** CMAltimeter: height relative to the start, m, and pressure, kPa. */
+export interface NativeBaroSample {type:'baro';t:number;height:number;pressure:number}
+export type NativeMessage=NativeImuSample|NativeRgbdFrame|NativeMagSample|NativeBaroSample|{type:'status';message:string};
+export type WebMessage={type:'start-imu';hz:number}|{type:'stop-imu'}|{type:'start-aiding'}|{type:'stop-aiding'}|
   {type:'start-camera';fps:number;width:number;height:number;depth:boolean}|{type:'stop-camera'};
 
 declare global {
@@ -45,6 +50,8 @@ class Bridge {
   private imu=new Set<Listener<NativeImuSample>>();
   private rgbd=new Set<Listener<NativeRgbdFrame>>();
   private status=new Set<Listener<string>>();
+  private mag=new Set<Listener<NativeMagSample>>();
+  private baro=new Set<Listener<NativeBaroSample>>();
   constructor(){
     if(typeof window!=='undefined')window.slamPhoneNative={receive:json=>this.receive(json)};
   }
@@ -53,12 +60,16 @@ class Bridge {
     for(const message of Array.isArray(parsed)?parsed:[parsed]){
       if(message.type==='imu')for(const listener of this.imu)listener(message);
       else if(message.type==='rgbd')for(const listener of this.rgbd)listener(message);
+      else if(message.type==='mag')for(const listener of this.mag)listener(message);
+      else if(message.type==='baro')for(const listener of this.baro)listener(message);
       else if(message.type==='status')for(const listener of this.status)listener(message.message);
     }
   }
   send(message:WebMessage){window.webkit?.messageHandlers?.slamPhone?.postMessage(message);}
   onImu(listener:Listener<NativeImuSample>){this.imu.add(listener);return ()=>{this.imu.delete(listener);};}
   onRgbd(listener:Listener<NativeRgbdFrame>){this.rgbd.add(listener);return ()=>{this.rgbd.delete(listener);};}
+  onMag(listener:Listener<NativeMagSample>){this.mag.add(listener);return ()=>{this.mag.delete(listener);};}
+  onBaro(listener:Listener<NativeBaroSample>){this.baro.add(listener);return ()=>{this.baro.delete(listener);};}
   onStatus(listener:Listener<string>){this.status.add(listener);return ()=>{this.status.delete(listener);};}
 }
 

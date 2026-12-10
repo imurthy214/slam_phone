@@ -10,7 +10,7 @@
 <body>
   <header>
     <h1>SLAM Phone</h1>
-    <p>Phone IMU through a compiled Modelica EKF, plus camera capture for visual-inertial SLAM.</p>
+    <p>Phone IMU, compass and barometer through a compiled Modelica EKF, plus camera capture for visual-inertial SLAM.</p>
   </header>
   <main>
     <section class="card" aria-labelledby="imu-title">
@@ -25,15 +25,42 @@
           </select>
         </label>
       </div>
+      <div class="row toggles">
+        <label><input id="use-compass" type="checkbox" checked> Compass corrects heading</label>
+        <label><input id="use-baro" type="checkbox" checked> Barometer corrects height</label>
+      </div>
       <p id="imu-status" role="status">Tap Start sensors, then allow motion access.</p>
-      <canvas id="horizon" width="320" height="320" aria-label="Artificial horizon"></canvas>
+
+      <div class="views" role="tablist" aria-label="Display">
+        <button id="view-horizon" role="tab" type="button" aria-selected="true" aria-controls="panel-horizon">Horizon</button>
+        <button id="view-compass" role="tab" type="button" aria-selected="false" aria-controls="panel-compass">Compass &amp; altitude</button>
+        <button id="view-hud" role="tab" type="button" aria-selected="false" aria-controls="panel-hud">Camera HUD</button>
+      </div>
+
+      <div id="panel-horizon" role="tabpanel" aria-labelledby="view-horizon">
+        <canvas id="horizon" width="320" height="320" aria-label="Artificial horizon"></canvas>
+      </div>
+      <div id="panel-compass" role="tabpanel" aria-labelledby="view-compass" hidden>
+        <canvas id="compass" width="640" height="640" aria-label="Compass"></canvas>
+        <canvas id="altitude" width="640" height="240" aria-label="Height over the last minute"></canvas>
+        <p class="legend"><span class="swatch ekf"></span> EKF height <span class="swatch baro"></span> Barometer</p>
+        <dl id="compass-readout" class="readout"></dl>
+      </div>
+      <div id="panel-hud" role="tabpanel" aria-labelledby="view-hud" hidden>
+        <div id="hud-stage" class="hud-stage">
+          <canvas id="hud-background" class="hud-layer" aria-hidden="true"></canvas>
+          <canvas id="hud" class="hud-layer" aria-label="Camera with horizon and measurements"></canvas>
+        </div>
+        <p class="hint">The green line is where the EKF thinks the real horizon is. Hold the phone upright and compare it with the view.</p>
+      </div>
+
       <dl id="imu-readout" class="readout"></dl>
     </section>
     <section class="card" aria-labelledby="camera-title">
       <h2 id="camera-title">Camera</h2>
       <div class="row"><button id="camera-toggle" type="button">Start camera</button></div>
       <p id="camera-status" role="status">Rear camera at 640×480, time-aligned with the IMU.</p>
-      <video id="camera" playsinline muted hidden></video>
+      <div id="camera-home"><video id="camera" playsinline muted hidden></video></div>
       <dl id="camera-readout" class="readout"></dl>
     </section>
   </main>

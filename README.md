@@ -9,11 +9,11 @@ shared core code, plus apps for different phones.
 
 | Path | What it is |
 |---|---|
-| `models/PhoneMotionEKF.mo` | The Modelica EKF: attitude, velocity and gyro bias, corrected by gravity and by zero velocity while the phone is still. |
+| `models/PhoneMotionEKF.mo` | The Modelica EKF: attitude, velocity, gyro bias and height, corrected by gravity, by zero velocity while the phone is still, by the compass (heading) and by the barometer (height). |
 | `core/generated/` | Rumoca's C export of the model (`npm run codegen`) and its WebAssembly build (`npm run build:wasm`). |
 | `core/native/ekf_host.c` | Steps the exported model with fixed-step RK4 at up to 200 Hz, whatever rate the sensor delivers. |
 | `core/src/` | TypeScript core: the EKF wrapper, IMU sources, camera capture, iPhone camera and LiDAR intrinsics, IMU–camera time alignment, and the native-app bridge. |
-| `apps/web/` | The phone web app: live horizon, EKF readouts and camera capture. |
+| `apps/web/` | The phone web app, with three views: **Horizon**; **Compass & altitude** (compass dial plus a one-minute height chart of the EKF against the barometer); and **Camera HUD** (the camera picture with the EKF's horizon, pitch ladder, heading tape, height and every measurement drawn on top). |
 | `sim/` | A patch and script that run slam_web's simulator and RGB-D SLAM with an iPhone camera, without changing slam_web. |
 | `apps/ios/` | iOS host app (Swift) for CoreMotion at 100 Hz or more and ARKit LiDAR depth. Built by GitHub Actions into an unsigned `.ipa`; **not yet run on a phone** (see its README). |
 
@@ -26,14 +26,30 @@ Safari cannot load Rumoca's multi-memory WebAssembly. That costs about
 Here the model is compiled ahead of time instead:
 
 1. Rumoca exports `PhoneMotionEKF` as plain C (`c-ode` target).
-2. clang builds it, with a small RK4 host, into a **44 KB WebAssembly module
+2. clang builds it, with a small RK4 host, into a **60 KB WebAssembly module
    with one memory**, which Safari loads.
 3. Each IMU sample is held over its interval and integrated in substeps of at
    most 5 ms: a **200 Hz prediction rate**, like a flight controller's EKF
    (500 Hz or 1000 Hz can be selected in the app).
 
-A sample costs about **12 µs** on a desktop (two RK4 substeps), and a test
+A sample costs about **17 µs** on a desktop (two RK4 substeps), and a test
 checks the compiled filter against Rumoca's own simulation of the model.
+
+## Compass and barometer
+
+| Sensor | iOS app | Browser |
+|---|---|---|
+| Compass | CoreMotion's calibrated magnetometer, 20 Hz | Safari: `webkitCompassHeading`; Chrome: absolute device orientation |
+| Barometer | `CMAltimeter`, relative height about once a second | Not available |
+
+The compass corrects **heading** only: the EKF uses the field's horizontal
+direction, so the local dip angle does not matter, and trusts it less while
+the phone accelerates or when the field is mostly vertical. Without it,
+heading drifts with the gyro's bias (more than 10° in 30 s for a 0.01 rad/s
+bias in a test; under 1° with the compass). The barometer corrects
+**height**: with a 0.05 m/s² accelerometer bias while the phone moves, height
+is off by 2.7 m after 30 s without it and 0.4 m with it. Both can be switched
+off in the app to compare.
 
 ## Sensor rates
 

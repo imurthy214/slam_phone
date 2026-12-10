@@ -9,6 +9,7 @@ hosts the same web app (`apps/web`) in a `WKWebView` and feeds it what only
 native code can read:
 
 - **CoreMotion:** raw accelerometer and gyroscope at 100 Hz (up to 200 Hz),
+  plus the calibrated magnetometer (20 Hz) and the barometer (`CMAltimeter`),
   not the fused `CMDeviceMotion`, because the EKF estimates gyro bias itself.
 - **ARKit:** the wide camera image (scaled to 640×480) with registered LiDAR
   depth (`sceneDepth`, 256×192 float32 metres, plus confidence) and ARKit's

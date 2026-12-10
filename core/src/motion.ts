@@ -91,3 +91,67 @@ export class RateMeter {
     return n<2?0:(n-1)*1000/(this.times[n-1]-this.times[0]);
   }
 }
+
+/** Body-to-world rotation matrix (row-major) of a {w,x,y,z} quaternion. */
+export function quaternionMatrix(q:readonly number[]){
+  const [w,x,y,z]=q;
+  return [1-2*(y*y+z*z),2*(x*y-w*z),2*(x*z+w*y),
+    2*(x*y+w*z),1-2*(x*x+z*z),2*(y*z-w*x),
+    2*(x*z-w*y),2*(y*z+w*x),1-2*(x*x+y*y)];
+}
+const mul=(m:readonly number[],v:readonly number[])=>[0,1,2].map(i=>m[3*i]*v[0]+m[3*i+1]*v[1]+m[3*i+2]*v[2]);
+
+/** The EKF's initialYaw (rad, counter-clockwise about world up) that makes
+ * this magnetometer reading point north (world +y) at the accelerometer's
+ * tilt: the EKF's world frame is then east-north-up. */
+export function initialYaw(accel:readonly number[],mag:readonly number[]){
+  const {initialRoll:r,initialPitch:p}=initialTilt(accel);
+  const tilt=quaternionMatrix([Math.cos(p/2)*Math.cos(r/2),Math.cos(p/2)*Math.sin(r/2),Math.sin(p/2)*Math.cos(r/2),-Math.sin(p/2)*Math.sin(r/2)]);
+  const [east,north]=mul(tilt,mag);
+  return Math.atan2(east,north);
+}
+
+/** Compass heading in degrees clockwise from magnetic north, of the
+ * direction the top of the phone points when it lies flat (the world yaw of
+ * the device's y axis). */
+export function compassHeadingDegrees(q:readonly number[]){
+  const m=quaternionMatrix(q);
+  // Device y axis in world ENU: column 2.
+  const heading=Math.atan2(m[1],m[4])*180/Math.PI;
+  return (heading+360)%360;
+}
+
+/** A unit "magnetic north" vector in device coordinates from absolute
+ * DeviceOrientation angles (degrees; alpha counter-clockwise from north,
+ * Z-X'-Y''): what a magnetometer would read, without the dip. Browsers give
+ * orientation, not the raw field, so this lets the same EKF input take it. */
+export function northInDevice(alpha:number,beta:number,gamma:number):[number,number,number]{
+  const [a,b,g]=[alpha,beta,gamma].map(d=>d*DEG);
+  const ca=Math.cos(a),sa=Math.sin(a),cb=Math.cos(b),sb=Math.sin(b),cg=Math.cos(g),sg=Math.sin(g);
+  // R = Rz(a)*Rx(b)*Ry(g), device to world (x east, y north, z up).
+  const R=[ca*cg-sa*sb*sg,-sa*cb,ca*sg+sa*sb*cg,
+    sa*cg+ca*sb*sg,ca*cb,sa*sg-ca*sb*cg,
+    -cb*sg,sb,cb*cg];
+  // North (0,1,0) in device coordinates: R^T * north, the second row of R.
+  return [R[3],R[4],R[5]];
+}
+
+/** Heading, degrees clockwise from magnetic north, of the way the phone
+ * "faces": the rear camera when held upright, the top edge when lying flat
+ * (as a compass app does). */
+export function facingHeadingDegrees(q:readonly number[]){
+  const m=quaternionMatrix(q);
+  // Rear camera axis (device -z) in world ENU, or the top edge (device +y).
+  const [east,north]=Math.abs(m[8])<.7?[-m[2],-m[5]]:[m[1],m[4]];
+  return (Math.atan2(east,north)*180/Math.PI+360)%360;
+}
+
+/** Where the true horizon falls in an upright camera image: the rotation
+ * of the horizon line (rad, clockwise on screen) and the camera's elevation
+ * above the horizon (rad). The line sits f·tan(elevation) below the centre,
+ * measured along the rotated screen's down direction. */
+export function cameraHorizon(q:readonly number[]){
+  const m=quaternionMatrix(q);
+  // World up in device coordinates: row 3 of the body-to-world matrix.
+  return {rotation:Math.atan2(m[6],m[7]),elevation:Math.asin(Math.max(-1,Math.min(1,-m[8])))};
+}

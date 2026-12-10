@@ -6,6 +6,7 @@
 double sin(double);
 double cos(double);
 double exp(double);
+double atan2(double, double);
 #define sqrt(x) __builtin_sqrt(x)
 #define isnan(x) __builtin_isnan(x)
 #endif

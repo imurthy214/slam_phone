@@ -10,12 +10,22 @@ export interface EkfState {
   quaternion:[number,number,number,number];
   gyroBias:[number,number,number];attitudeStd:[number,number,number];
   stationarity:number;gravityWeight:number;filteredAccel:[number,number,number];
+  /** Height uncertainty, m, and the latest compass-minus-estimate heading, rad. */
+  heightStd:number;headingInnovation:number;
+  /** Heading (about world up) and tilt (roll and pitch combined) uncertainty, rad. */
+  headingStd:number;tiltStd:number;
   time:number;
 }
 export type EkfParameters=Partial<Record<
   'gravity'|'accelTimeConstant'|'gyroNoise'|'gyroBiasWalk'|'accelNoise'|'gravityNoise'|'accelGate'|
-  'zeroVelocityNoise'|'stationaryAccel'|'stationaryRate'|'initialRoll'|'initialPitch'|
-  'initialVelocityStd'|'initialAttitudeStd'|'initialBiasStd',number>>;
+  'zeroVelocityNoise'|'stationaryAccel'|'stationaryRate'|'headingNoise'|'heightNoise'|'heightWalk'|
+  'initialRoll'|'initialPitch'|'initialYaw'|'initialVelocityStd'|'initialAttitudeStd'|'initialBiasStd'|
+  'initialHeadingStd'|'initialHeightStd',number>>;
+
+/** Optional aiding held until changed: a magnetic field in body coordinates
+ * (any units; only its horizontal direction is used) and a barometric height
+ * relative to the start. A weight of 0 switches a source off. */
+export interface EkfAiding {mag?:readonly number[];magWeight?:number;baroHeight?:number;baroWeight?:number}
 
 interface Exports {
   memory:WebAssembly.Memory;
@@ -25,7 +35,7 @@ interface Exports {
   ekf_time():number;ekf_name_buffer():number;ekf_param_slot():number;
 }
 
-const IMPORTS={env:{sin:Math.sin,cos:Math.cos,exp:Math.exp}};
+const IMPORTS={env:{sin:Math.sin,cos:Math.cos,exp:Math.exp,atan2:Math.atan2}};
 
 export class PhoneEkf {
   private outputs:Float64Array;private params:Float64Array;
@@ -50,14 +60,17 @@ export class PhoneEkf {
     return this.create(await response.arrayBuffer());
   }
 
+  private slots=new Map<string,number>();
   private slot(name:string){
+    const cached=this.slots.get(name);
+    if(cached!==undefined)return cached;
     const bytes=new TextEncoder().encode(name);
     if(bytes.length>=64)throw new Error(`Parameter name too long: ${name}`);
     const buffer=new Uint8Array(this.x.memory.buffer,this.x.ekf_name_buffer(),64);
     buffer.fill(0);buffer.set(bytes);
     const slot=this.x.ekf_param_slot();
     if(slot<0)throw new Error(`Unknown PhoneMotionEKF parameter: ${name}`);
-    return slot;
+    this.slots.set(name,slot);return slot;
   }
 
   /** Restore defaults, apply `parameters`, and restart from their start values. */
@@ -69,6 +82,20 @@ export class PhoneEkf {
       this.params[this.slot(name)]=value;
     }
     if(this.x.ekf_reset()!==0)throw new Error('PhoneMotionEKF failed to initialize');
+  }
+
+  /** Set compass and barometer inputs; they hold until changed or reset. */
+  aid(aiding:EkfAiding){
+    if(aiding.mag){
+      if(aiding.mag.length!==3||!aiding.mag.every(Number.isFinite))throw new Error('Magnetic field needs three finite values');
+      const slot=this.slot('mag');this.params.set(aiding.mag,slot);
+    }
+    for(const name of ['magWeight','baroHeight','baroWeight'] as const){
+      const value=aiding[name];
+      if(value===undefined)continue;
+      if(!Number.isFinite(value))throw new Error(`${name} must be finite`);
+      this.params[this.slot(name)]=value;
+    }
   }
 
   /** Longest internal RK4 substep, seconds (1e-5 to 0.05). */
@@ -87,6 +114,7 @@ export class PhoneEkf {
     return {position:v(0,3) as EkfState['position'],velocity:v(3,3) as EkfState['velocity'],
       quaternion:v(6,4) as EkfState['quaternion'],gyroBias:v(10,3) as EkfState['gyroBias'],
       attitudeStd:v(13,3) as EkfState['attitudeStd'],stationarity:o[16],gravityWeight:o[17],
-      filteredAccel:v(18,3) as EkfState['filteredAccel'],time:this.x.ekf_time()};
+      filteredAccel:v(18,3) as EkfState['filteredAccel'],heightStd:o[21],headingInnovation:o[22],headingStd:o[23],tiltStd:o[24],
+      time:this.x.ekf_time()};
   }
 }
