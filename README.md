@@ -82,6 +82,14 @@ Here the model is compiled ahead of time instead:
 A sample costs about **17 µs** on a desktop (two RK4 substeps), and a test
 checks the compiled filter against Rumoca's own simulation of the model.
 
+**Settling.** While the phone moves, the filter follows the gyro and trusts
+gravity only weakly, because a hand's push looks like tilt. Once the phone has
+been still for about 0.1 s it trusts gravity strongly, so a leftover tilt
+error disappears quickly. In simulated one-second lifts from flat to upright,
+the error a quarter of a second after stopping fell from about 1.9° to under
+0.3°. Fast turns also raise the tilt uncertainty, so their errors are
+corrected as tilt instead of being learned as a false gyro bias.
+
 ## The filter as an FMU
 
 `PhoneMotionEKF.fmu` packages the same compiled filter in the **FMI 2.0
@@ -91,7 +99,7 @@ Python's FMPy can run it, or co-simulate it with a vehicle model:
 | | |
 |---|---|
 | Inputs (12) | `accel[1..3]`, `gyro[1..3]`, `mag[1..3]`, `magWeight`, `baroHeight`, `baroWeight` |
-| Parameters (22) | the model's noise, gate and initial-condition parameters, plus `maxStep` (default 5 ms) |
+| Parameters (25) | the model's noise, gate and initial-condition parameters, plus `maxStep` (default 5 ms) |
 | Outputs (25) | position, velocity, quaternion, gyro bias, uncertainties, stillness, heading innovation |
 | Binaries | `win64`, `linux64`, `darwin64`, and the C sources for anything else |
 
@@ -123,7 +131,7 @@ the phone accelerates or when the field is mostly vertical. Without it,
 heading drifts with the gyro's bias (more than 10° in 30 s for a 0.01 rad/s
 bias in a test; under 1° with the compass). The barometer corrects
 **height**: with a 0.05 m/s² accelerometer bias while the phone moves, height
-is off by 2.7 m after 30 s without it and 0.4 m with it. Both can be switched
+is off by 7 m after 30 s without it and 0.4 m with it. Both can be switched
 off in the app to compare.
 
 ## Sensor rates

@@ -53,6 +53,8 @@ function onSample(sample:MotionSample,timestampMs:number){
   const start=performance.now();
   substeps+=ekf.step(sample.accel,sample.gyro,dt);
   stepTime+=performance.now()-start;steps++;
+  // An impossible reading can break the estimate for good: start again from the next sample.
+  if(!ekf.state.quaternion.every(Number.isFinite))seeded=false;
 }
 
 async function startImu(){

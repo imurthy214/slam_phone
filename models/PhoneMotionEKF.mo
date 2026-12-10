@@ -6,8 +6,9 @@
 // gyro bias, world height dz. Accelerometer bias is not estimated: without
 // position aiding it is indistinguishable from tilt.
 // Corrections run continuously:
-//  - the accelerometer as a gravity reference, down-weighted while the device
-//    accelerates;
+//  - the accelerometer as a gravity reference: weak while the device moves,
+//    because a hand's push looks like tilt, and strong once it is still, so a
+//    leftover tilt error settles in a fraction of a second;
 //  - zero velocity, weighted by how still the device is;
 //  - compass heading from the magnetometer (magWeight > 0), using only the
 //    field's horizontal direction, so the local dip angle does not matter;
@@ -80,12 +81,18 @@ model PhoneMotionEKF "Attitude, velocity and height EKF for phone motion sensors
     "Accelerometer prefilter; short, because the EKF does the smoothing";
   parameter Real gyroNoise = 0.01
     "Gyro white noise density, rad/s/sqrt(Hz); covers phone sample jitter";
+  parameter Real gyroRateNoise = 0.02
+    "Extra gyro noise density per rad/s of rotation: fast turns carry scale, timing and range errors, which must not be learned as bias";
   parameter Real gyroBiasWalk = 2e-4
     "Gyro bias random walk, rad/s2/sqrt(Hz)";
   parameter Real accelNoise = 0.15
     "Accelerometer white noise density in velocity propagation, m/s2/sqrt(Hz)";
-  parameter Real gravityNoise = 0.3
-    "Gravity-reference noise density, m/s2/sqrt(Hz)";
+  parameter Real gravityNoise = 1.0
+    "Gravity-reference noise density while moving, m/s2/sqrt(Hz)";
+  parameter Real stillGravityNoise = 0.1
+    "Gravity-reference noise density while still, m/s2/sqrt(Hz)";
+  parameter Real stillTimeConstant(unit="s", min=1e-6) = 0.1
+    "How long the device must be still before it counts as still";
   parameter Real accelGate(unit="m/s2", min=1e-6) = 0.6
     "Specific-force error from g that halves the gravity correction";
   parameter Real zeroVelocityNoise = 0.25
@@ -157,6 +164,8 @@ protected
   Real R[3,3];
   Real omega[3];
   Real forceError;
+  Real stillNow "1 when this instant looks still";
+  Real still(start=0.0, fixed=true) "stillNow, smoothed";
   Real magWorld[3];
   Real horizontal "Horizontal share of the field, 0 to 1";
   Real dP[10,10];
@@ -170,17 +179,21 @@ equation
        2*(qn[2]*qn[4]-qn[1]*qn[3]), 2*(qn[3]*qn[4]+qn[1]*qn[2]), 1-2*(qn[2]^2+qn[3]^2)];
   forceError = sqrt(f*f)-gravity;
   gravityWeight = 1/(1+(forceError/accelGate)^2);
-  stationarity = exp(-(forceError/stationaryAccel)^2-(omega*omega)/stationaryRate^2);
+  // A swing passes through moments that look still, so require it to last.
+  stillNow = exp(-(forceError/stationaryAccel)^2-(omega*omega)/stationaryRate^2);
+  der(still) = (stillNow-still)/stillTimeConstant;
+  stationarity = stillNow*still;
   // The field seen through the estimated attitude should point north (+y):
   // its east component, as an angle, is the heading error.
   magWorld = R*mag;
   horizontal = (magWorld[1]^2+magWorld[2]^2)/(mag*mag+1e-12);
   headingInnovation = atan2(magWorld[1], magWorld[2]);
-  (dP,dx) = Rates(P,R,f,omega,v,gravity,gravityWeight/gravityNoise^2,
+  (dP,dx) = Rates(P,R,f,omega,v,gravity,
+    gravityWeight/gravityNoise^2+stationarity/stillGravityNoise^2,
     stationarity/zeroVelocityNoise^2,
     magWeight*horizontal*gravityWeight/headingNoise^2, headingInnovation,
     baroWeight/heightNoise^2, baroHeight-p[3],
-    cat(1, fill(accelNoise^2,3), fill(gyroNoise^2,3), fill(gyroBiasWalk^2,3), {heightWalk^2}));
+    cat(1, fill(accelNoise^2,3), fill(gyroNoise^2+gyroRateNoise^2*(gyro*gyro),3), fill(gyroBiasWalk^2,3), {heightWalk^2}));
   der(P) = dP;
 
   der(p) = v+{0.0,0.0,dx[10]};

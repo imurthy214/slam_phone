@@ -45,7 +45,7 @@ def main():
     kinds = {c: sum(v.causality == c for v in md.modelVariables) for c in ("input", "parameter", "output")}
     check(md.fmiVersion == "2.0" and md.coSimulation is not None and md.modelExchange is None,
           "FMI 2.0 Co-Simulation only")
-    check(kinds == {"input": 12, "parameter": 22, "output": 25},
+    check(kinds == {"input": 12, "parameter": 25, "output": 25},
           f"variables: {kinds['input']} inputs, {kinds['parameter']} parameters, {kinds['output']} outputs")
     vr = {v.name: v.valueReference for v in md.modelVariables}
 

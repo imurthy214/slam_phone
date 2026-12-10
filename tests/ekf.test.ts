@@ -164,3 +164,35 @@ describe('compiled PhoneMotionEKF',()=>{
     expect(ms).toBeLessThan(1);
   });
 });
+
+describe('settling after a movement',()=>{
+  /** Lift the phone from flat to upright in one second with the hand moving it
+   * 25 cm, then hold still. Returns the tilt error in degrees at a time. */
+  async function lift(){
+    const ekf=await PhoneEkf.create(wasm()),dt=1/60,h=1e-3,errors:number[]=[];
+    const s=(t:number)=>{const u=Math.min(1,Math.max(0,t-2));return u*u*u*(10-15*u+6*u*u);};
+    const tip=(t:number)=>Math.PI/2*s(t);
+    const at=(t:number)=>[.1*s(t),.25*s(t)-.35*Math.cos(tip(t)),.35*Math.sin(tip(t))];
+    for(let k=0;k<60*8;k++){
+      const t=k*dt,a=tip(t),[p0,p1,p2]=[at(t-h),at(t),at(t+h)];
+      const [x,y,z]=[0,1,2].map(i=>(p2[i]-2*p1[i]+p0[i])/(h*h)+(i===2?g:0));
+      const accel=[x,Math.cos(a)*y+Math.sin(a)*z,-Math.sin(a)*y+Math.cos(a)*z];
+      ekf.step(accel,[(tip(t+h)-tip(t-h))/(2*h)+.004,0,0],dt);
+      const m=quaternionMatrix(ekf.state.quaternion);
+      errors.push(Math.acos(Math.min(1,m[7]*Math.sin(a)+m[8]*Math.cos(a)))*180/Math.PI);
+    }
+    return (t:number)=>errors[Math.round(t*60)-1];
+  }
+  it('is not pulled off by the hand, and is back on the horizon at once',async()=>{
+    const error=await lift();
+    expect(error(3)).toBeLessThan(.8);
+    expect(error(3.25)).toBeLessThan(.3);
+    expect(error(4)).toBeLessThan(.2);
+  });
+  it('survives the hardest knock a phone sensor can report (16 g)',async()=>{
+    const ekf=await PhoneEkf.create(wasm());hold(ekf,[0,0,g],[0,0,0],2);
+    ekf.step([157,-157,157],[20,-20,20],1/60);
+    const state=hold(ekf,[0,0,g],[0,0,0],10),m=quaternionMatrix(state.quaternion);
+    expect(Math.acos(Math.min(1,m[8]))*180/Math.PI).toBeLessThan(.5);
+  });
+});

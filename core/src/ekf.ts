@@ -17,7 +17,7 @@ export interface EkfState {
   time:number;
 }
 export type EkfParameters=Partial<Record<
-  'gravity'|'accelTimeConstant'|'gyroNoise'|'gyroBiasWalk'|'accelNoise'|'gravityNoise'|'accelGate'|
+  'gravity'|'accelTimeConstant'|'gyroNoise'|'gyroRateNoise'|'gyroBiasWalk'|'accelNoise'|'gravityNoise'|'stillGravityNoise'|'stillTimeConstant'|'accelGate'|
   'zeroVelocityNoise'|'stationaryAccel'|'stationaryRate'|'headingNoise'|'heightNoise'|'heightWalk'|
   'initialRoll'|'initialPitch'|'initialYaw'|'initialVelocityStd'|'initialAttitudeStd'|'initialBiasStd'|
   'initialHeadingStd'|'initialHeightStd',number>>;
