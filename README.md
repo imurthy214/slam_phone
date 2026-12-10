@@ -11,6 +11,7 @@ shared core code, plus apps for different phones.
 |---|---|
 | `models/PhoneMotionEKF.mo` | The Modelica EKF: attitude, velocity, gyro bias and height, corrected by gravity, by zero velocity while the phone is still, by the compass (heading) and by the barometer (height). |
 | `core/generated/` | Rumoca's C export of the model (`npm run codegen`) and its WebAssembly build (`npm run build:wasm`). |
+| `core/fmu/` | An FMI 2.0 Co-Simulation wrapper, so the same filter ships as a standard **FMU** (`PhoneMotionEKF.fmu`). |
 | `core/native/ekf_host.c` | Steps the exported model with fixed-step RK4 at up to 200 Hz, whatever rate the sensor delivers. |
 | `core/src/` | TypeScript core: the EKF wrapper, IMU sources, camera capture, iPhone camera and LiDAR intrinsics, IMU–camera time alignment, and the native-app bridge. |
 | `apps/web/` | The phone web app, with three views: **Horizon**; **Compass & altitude** (compass dial plus a one-minute height chart of the EKF against the barometer); and **Camera HUD** (the camera picture with the EKF's horizon, pitch ladder, heading tape, height and every measurement drawn on top). |
@@ -34,6 +35,34 @@ Here the model is compiled ahead of time instead:
 
 A sample costs about **17 µs** on a desktop (two RK4 substeps), and a test
 checks the compiled filter against Rumoca's own simulation of the model.
+
+## The filter as an FMU
+
+`PhoneMotionEKF.fmu` packages the same compiled filter in the **FMI 2.0
+Co-Simulation** standard, so tools such as OpenModelica, Simulink, Dymola or
+Python's FMPy can run it, or co-simulate it with a vehicle model:
+
+| | |
+|---|---|
+| Inputs (12) | `accel[1..3]`, `gyro[1..3]`, `mag[1..3]`, `magWeight`, `baroHeight`, `baroWeight` |
+| Parameters (22) | the model's noise, gate and initial-condition parameters, plus `maxStep` (default 5 ms) |
+| Outputs (25) | position, velocity, quaternion, gyro bias, uncertainties, stillness, heading innovation |
+| Binaries | `win64`, `linux64`, `darwin64`, and the C sources for anything else |
+
+Each `fmi2DoStep` holds the inputs and integrates with RK4 in steps of at
+most `maxStep`, exactly as the apps do; each instance keeps its own state.
+
+```sh
+python scripts/build_fmu.py --cc gcc          # writes dist-fmu/PhoneMotionEKF.fmu
+python -m pip install fmpy
+python tests/fmu/test_fmu.py
+```
+
+The test validates the package with FMPy, runs FMPy's own `simulate_fmu`,
+and steps the FMU through a 6-second waved-phone scenario with compass and
+barometer: it matches the WebAssembly build in the apps to within 1e-17. The
+**FMU** workflow builds all three binaries and runs the test on Linux and
+macOS; download the FMU from its latest run.
 
 ## Compass and barometer
 

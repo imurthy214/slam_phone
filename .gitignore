@@ -8,3 +8,4 @@ apps/ios/SlamPhone/Info.plist
 apps/ios/build/
 apps/ios/Payload/
 *.ipa
+dist-fmu/

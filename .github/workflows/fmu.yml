@@ -1,0 +1,49 @@
+name: FMU
+
+on:
+  push:
+    branches: [main]
+    paths: ['core/**', 'models/**', 'scripts/build_fmu.py', 'tests/fmu/**', '.github/workflows/fmu.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos-library:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build darwin64 library and check it with FMPy
+        run: |
+          python3 -m venv venv && venv/bin/pip install -q fmpy
+          venv/bin/python scripts/build_fmu.py --cc clang
+          FMU=dist-fmu/PhoneMotionEKF.fmu venv/bin/python tests/fmu/test_fmu.py
+          venv/bin/python scripts/build_fmu.py --cc clang --library-only --out darwin64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: darwin64
+          path: darwin64/PhoneMotionEKF.dylib
+
+  fmu:
+    needs: macos-library
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: darwin64
+          path: darwin64
+      - name: Build the FMU (linux64, win64, darwin64)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64-x86-64
+          python3 scripts/build_fmu.py --cc gcc --binary win64=x86_64-w64-mingw32-gcc \
+            --prebuilt darwin64=darwin64/PhoneMotionEKF.dylib
+      - name: Check it with FMPy
+        run: |
+          python3 -m venv venv && venv/bin/pip install -q fmpy
+          venv/bin/python tests/fmu/test_fmu.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PhoneMotionEKF-fmu
+          path: dist-fmu/PhoneMotionEKF.fmu
