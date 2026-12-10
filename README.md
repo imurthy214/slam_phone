@@ -114,7 +114,7 @@ python tests/fmu/test_fmu.py
 
 The test validates the package with FMPy, runs FMPy's own `simulate_fmu`,
 and steps the FMU through a 6-second waved-phone scenario with compass and
-barometer: it matches the WebAssembly build in the apps to within 1e-14. The
+barometer: it matches the WebAssembly build in the apps to within 1e-13. The
 **FMU** workflow builds all three binaries and runs the test on Linux and
 macOS; download the FMU from its latest run.
 
