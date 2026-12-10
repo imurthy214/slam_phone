@@ -1,0 +1,48 @@
+name: iOS app
+
+on:
+  push:
+    branches: [main]
+    paths: ['apps/**', 'core/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build the web app
+        run: |
+          npm ci
+          npm run build
+          rm -rf apps/ios/web
+          cp -R dist apps/ios/web
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          cd apps/ios && xcodegen generate
+      # Unsigned: an iPhone only runs it after signing, e.g. with a free Apple
+      # ID in Xcode or a sideloading tool. See apps/ios/README.md.
+      - name: Build for iPhone (unsigned)
+        run: |
+          cd apps/ios
+          xcodebuild -project SlamPhone.xcodeproj -scheme SlamPhone -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Package SlamPhone.ipa
+        run: |
+          cd apps/ios
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/SlamPhone.app Payload/
+          zip -qr SlamPhone-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SlamPhone-unsigned-ipa
+          path: apps/ios/SlamPhone-unsigned.ipa

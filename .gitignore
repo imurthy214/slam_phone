@@ -2,3 +2,9 @@ node_modules/
 dist/
 *.o
 *.exe
+apps/ios/web/
+apps/ios/SlamPhone.xcodeproj/
+apps/ios/SlamPhone/Info.plist
+apps/ios/build/
+apps/ios/Payload/
+*.ipa

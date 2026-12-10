@@ -1,0 +1,36 @@
+# XcodeGen spec: `xcodegen generate` in this folder writes SlamPhone.xcodeproj.
+# CI (.github/workflows/ios.yml) generates the project, so none is committed.
+name: SlamPhone
+options:
+  bundleIdPrefix: io.github.imurthy214
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  SlamPhone:
+    type: application
+    platform: iOS
+    sources:
+      - path: SlamPhone
+      # The web build (a copy of the repository's dist/), served to the
+      # WKWebView from the app bundle.
+      - path: web
+        type: folder
+        buildPhase: resources
+    info:
+      path: SlamPhone/Info.plist
+      properties:
+        CFBundleDisplayName: SLAM Phone
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIRequiredDeviceCapabilities: [arkit]
+        NSCameraUsageDescription: The camera and LiDAR feed visual SLAM.
+        NSMotionUsageDescription: Motion sensors feed the orientation filter.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.imurthy214.slamphone
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.0"
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
