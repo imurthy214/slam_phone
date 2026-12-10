@@ -155,3 +155,16 @@ export function cameraHorizon(q:readonly number[]){
   // World up in device coordinates: row 3 of the body-to-world matrix.
   return {rotation:Math.atan2(m[6],m[7]),elevation:Math.asin(Math.max(-1,Math.min(1,-m[8])))};
 }
+
+/** The horizon for an attitude indicator on the phone's screen, as a rotation
+ * (rad, clockwise on screen) and an elevation (rad, line below the centre).
+ * Flat, the phone's top edge is the nose, so the line is centred when it lies
+ * level; upright, the rear camera is, exactly as in cameraHorizon. Pass the
+ * previous `upright` so the choice does not flicker halfway between. Both
+ * give the same rotation at the changeover; only the elevation steps. */
+export function phoneHorizon(q:readonly number[],wasUpright=false){
+  const m=quaternionMatrix(q),[right,top,face]=[m[6],m[7],m[8]];// world up in device axes
+  const upright=Math.abs(top)>Math.abs(face)+(wasUpright?-.12:.12);
+  return upright?{upright,...cameraHorizon(q)}:
+    {upright,rotation:Math.atan2(right,face),elevation:Math.asin(Math.max(-1,Math.min(1,top)))};
+}

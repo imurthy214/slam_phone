@@ -1,6 +1,6 @@
 import ekfUrl from '../../core/generated/phone_ekf.wasm?url';
 import {PhoneEkf} from '../../core/src/ekf';
-import {RateMeter,SampleClock,cameraHorizon,eulerDegrees,facingHeadingDegrees,initialTilt,initialYaw,type MotionSample} from '../../core/src/motion';
+import {RateMeter,SampleClock,cameraHorizon,facingHeadingDegrees,initialTilt,initialYaw,phoneHorizon,type MotionSample} from '../../core/src/motion';
 import {DeviceMotionSource,bestImuSource,type ImuSource} from '../../core/src/imu-sources';
 import {AidingSources,type BaroReading,type CompassReading} from '../../core/src/aiding-sources';
 import {BrowserCamera,NativeCamera} from '../../core/src/camera';
@@ -114,12 +114,13 @@ function sizeCanvas(canvas:HTMLCanvasElement){
 }
 
 const horizon=$<HTMLCanvasElement>('horizon').getContext('2d')!;
-function drawHorizon(roll:number,pitch:number){
+/** rotation: clockwise on screen, rad; elevation: line below the centre, rad. */
+function drawHorizon(rotation:number,elevation:number){
   const c=horizon.canvas,w=c.width,h=c.height;
   horizon.save();horizon.clearRect(0,0,w,h);
   horizon.beginPath();horizon.arc(w/2,h/2,w/2,0,2*Math.PI);horizon.clip();
-  horizon.translate(w/2,h/2);horizon.rotate(-roll/DEG);
-  const offset=Math.max(-90,Math.min(90,pitch))*h/180;
+  horizon.translate(w/2,h/2);horizon.rotate(rotation);
+  const offset=elevation*DEG*h/180;
   horizon.fillStyle='#2b6cb0';horizon.fillRect(-w,-2*h,2*w,2*h+offset);
   horizon.fillStyle='#7a5232';horizon.fillRect(-w,offset,2*w,2*h);
   horizon.strokeStyle='#fff';horizon.lineWidth=2;
@@ -308,12 +309,16 @@ function readout(list:HTMLElement,rows:[string,string][]){
 }
 
 let lastUi=performance.now(),lastHistory=0;
+// Flat/upright reference of the horizon, and the step left to ease out after it changes.
+let upright=false,shownElevation=0,horizonStep=0;
 function frame(now:number){
   requestAnimationFrame(frame);
   if(now-lastUi<33)return;// 30 Hz display; the EKF itself runs at the sensor's rate
   const elapsed=(now-lastUi)/1000;lastUi=now;
   const running=!!ekf&&seeded,s=running?ekf!.state:undefined;
-  const e=s?eulerDegrees(s.quaternion):{roll:0,pitch:0,yaw:0};
+  const level=s?phoneHorizon(s.quaternion,upright):{upright:false,rotation:0,elevation:0};
+  if(level.upright!==upright){horizonStep=shownElevation-level.elevation;upright=level.upright;}
+  horizonStep*=Math.exp(-elapsed/.1);shownElevation=level.elevation+horizonStep;
   const compassOn=!!compass&&fresh(compassTime)&&useCompass.checked&&compass.weight>0;
   const baroOn=!!baro&&fresh(baroTime)&&useBaro.checked;
   const heading=s?facingHeadingDegrees(s.quaternion):0;
@@ -324,7 +329,7 @@ function frame(now:number){
     lastHistory=now;history.push({t:now,ekf:height,baro:baro&&fresh(baroTime)?baro.height-baroZero:undefined});
   }
 
-  if(view==='horizon')drawHorizon(e.roll,e.pitch);
+  if(view==='horizon')drawHorizon(level.rotation,shownElevation);
   if(view==='compass'){drawCompass(heading,compassOn);drawAltitude(now);}
   const sensorHz=source&&now-lastSampleTime<500?sensorRate.hz:0;
   if(view==='hud'){
@@ -342,7 +347,7 @@ function frame(now:number){
   }
   if(!s)return;
   readout($('imu-readout'),[
-    ['Roll · pitch',`${e.roll.toFixed(1)}° · ${e.pitch.toFixed(1)}°`],
+    ['Roll · pitch',`${(-level.rotation*DEG).toFixed(1)}° · ${(level.elevation*DEG).toFixed(1)}° (${upright?'held upright':'lying flat'})`],
     ['Heading',`${heading.toFixed(1)}° ${compassOn?'(compass-corrected)':'(gyro only, drifts)'}`],
     ['Tilt σ · heading σ',`${(s.tiltStd*DEG).toFixed(2)}° · ${(s.headingStd*DEG).toFixed(1)}°`],
     ['Gyro bias',s.gyroBias.map(b=>(b*DEG).toFixed(3)).join(' ')+' °/s'],
